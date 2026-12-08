@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { Link } from 'react-router-dom'
 import { parcelasDoCliente, resumoReceber } from '../lib/recebimentos.js'
+import ParcelasContrato from '../components/ParcelasContrato.jsx'
 import { juntarArquivos } from '../lib/juntarArquivos.js'
 import { brl, fmtDate, today } from '../lib/format.js'
 import { registrarLog, montarDiff } from '../lib/log.js'
@@ -31,6 +32,7 @@ export default function Vendas() {
   const [saving, setSaving] = useState(false)
   const [erro, setErro] = useState('')
   const [receber, setReceber] = useState(null), [contratoDaVenda, setContratoDaVenda] = useState({})
+  const [lancarDe, setLancarDe] = useState(null), [avisoParcelas, setAvisoParcelas] = useState('')
   const [arquivo, setArquivo] = useState(null)
   const [enviando, setEnviando] = useState(false)
   const [lido, setLido] = useState('')
@@ -228,6 +230,9 @@ export default function Vendas() {
 
   return (
     <>
+      {lancarDe && <ParcelasContrato {...lancarDe} onClose={() => setLancarDe(null)}
+        onFeito={(n) => { setLancarDe(null); setAvisoParcelas(`${n} parcela(s) lançadas. Agora é só dar baixa no que o cliente já pagou (ex.: a entrada) em Entradas → Recebimentos → Receber.`); carregar() }} />}
+      {avisoParcelas && <div role="status" style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 10, background: 'var(--paper)', color: 'var(--ok)' }}>{avisoParcelas} <Link to="/recebiveis">Abrir Recebimentos</Link></div>}
       <div className="section-head">
         <div className="tools">
           <div className="search">
@@ -260,8 +265,10 @@ export default function Vendas() {
                   const ps = parcelasDoCliente(receber, { nome: r.cliente_nome, projeto: r.projeto_uid })
                   const res = resumoReceber(ps, r.valor_vendido)
                   const cid = contratoDaVenda[r.id]
-                  const cel = !ps.length ? <span className="badge warn" title="Nenhuma parcela em Entradas">sem parcelas</span> : res.aReceber > 0 ? <b style={{ color: 'var(--danger)' }}>{brl(res.aReceber)}</b> : <span className="badge ok">Quitado</span>
-                  return <td className="num">{cid ? <Link to={'/aditivos?contrato=' + encodeURIComponent(cid)} title="Ver o financeiro do contrato">{cel}</Link> : cel}</td>
+                  // Sem parcelas: o botão já abre o lançamento (com ou sem contrato registrado).
+                  if (!ps.length) return <td className="num"><button type="button" className="btn ghost sm" title="Lançar o que o cliente vai pagar, para dar baixa em Entradas" onClick={() => setLancarDe(cid ? { contratoId: cid } : { venda: r })}>sem parcelas · lançar</button></td>
+                  const cel = res.aReceber > 0 ? <b style={{ color: 'var(--danger)' }}>{brl(res.aReceber)}</b> : <span className="badge ok">Quitado</span>
+                  return <td className="num">{cid ? <Link to={'/aditivos?contrato=' + encodeURIComponent(cid)} title="Ver o financeiro do contrato">{cel}</Link> : <Link to={'/recebiveis?busca=' + encodeURIComponent(r.cliente_nome)} title="Abrir em Entradas para dar baixa">{cel}</Link>}</td>
                 })()}
                 <td className="num muted">{r.desconto_percentual ? r.desconto_percentual + '%' : '—'}</td>
                 <td className="num">{r.comissao_valor ? <span title={r.comissao_pct ? r.comissao_pct + '%' : ''}>{brl(r.comissao_valor)}</span> : <span className="faint">—</span>}</td>
