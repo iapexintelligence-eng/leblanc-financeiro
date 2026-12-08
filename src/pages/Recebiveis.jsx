@@ -68,12 +68,14 @@ export default function Recebiveis() {
     const fr = parcela.forma_recebimento || ''
     const forma = ehCartao(fr) ? (/déb|deb/i.test(fr) ? 'Cartão de débito' : 'Cartão de crédito') : (FORMAS_RECEBIMENTO.find((f) => fr.toLowerCase().startsWith(f.toLowerCase())) || 'Pix')
     const sel = forma === 'Cartão de crédito' ? abertas.filter((x) => ehCartao(x.forma_recebimento)).map((x) => x.id) : [parcela.id]
-    const marcadas = sel.length ? sel : [parcela.id]
+    const marcadas = sel.includes(parcela.id) ? sel : [parcela.id, ...sel]
     setErro('')
     setReceber({ cliente: parcela.cliente_nome, sel: marcadas, data: today(), forma, conta_bancaria_id: parcela.conta_bancaria_id ?? '', valor: String(abertas.filter((x) => marcadas.includes(x.id)).reduce((s, x) => s + aberto(x), 0).toFixed(2)), arquivos: [], semComprovante: false, observacoes: '', salvando: false })
   }
   const abertasDoCliente = receber ? (rows || []).filter((x) => x.cliente_nome === receber.cliente && aberto(x) > 0).sort((a, b) => (a.data_prevista || '9999').localeCompare(b.data_prevista || '9999')) : []
-  const somaSel = abertasDoCliente.filter((x) => receber?.sel.includes(x.id)).reduce((s, x) => s + aberto(x), 0)
+  // Só uma parcela em aberto: ela é a que está sendo paga (não dá para desmarcar sem querer).
+  const selEfetiva = receber ? (abertasDoCliente.length === 1 ? [abertasDoCliente[0].id] : receber.sel) : []
+  const somaSel = abertasDoCliente.filter((x) => selEfetiva.includes(x.id)).reduce((s, x) => s + aberto(x), 0)
   const setR = (k, v) => setReceber((m) => ({ ...m, [k]: v }))
   const alternar = (id) => setReceber((m) => {
     const sel = m.sel.includes(id) ? m.sel.filter((x) => x !== id) : [...m.sel, id]
@@ -89,14 +91,15 @@ export default function Recebiveis() {
 
   async function lancarRecebimento() {
     setErro('')
-    if (!receber.sel.length) { setErro('Marque ao menos uma parcela.'); return }
+    if (!selEfetiva.length) { setErro('Marque acima a parcela que o cliente está pagando.'); return }
+    if (Number(receber.valor) > somaSel + 0.005) { setErro(`O valor recebido (${brl(Number(receber.valor))}) é maior que o que está em aberto nas parcelas marcadas (${brl(somaSel)}).`); return }
     if (!receber.semComprovante && !receber.arquivos.length) { setErro('Anexe o comprovante do pagamento do cliente.'); return }
     if (receber.semComprovante && (receber.observacoes || '').trim().length < 10) { setErro('Sem comprovante: escreva na observação de onde veio a informação (ex.: pago em set/2026, conferido no extrato).'); return }
     if (!(Number(receber.valor) > 0)) { setErro('Informe o valor recebido.'); return }
     setR('salvando', true)
     try {
       const path = receber.semComprovante ? null : await anexarJornada(await juntarArquivos(receber.arquivos))
-      const ordem = abertasDoCliente.filter((x) => receber.sel.includes(x.id)).map((x) => x.id)
+      const ordem = abertasDoCliente.filter((x) => selEfetiva.includes(x.id)).map((x) => x.id)
       const { data, error } = await supabase.rpc('recebimento_lancar', {
         p_parcelas: ordem, p_data: receber.data, p_valor: Number(receber.valor), p_forma: receber.forma,
         p_conta: receber.conta_bancaria_id ? Number(receber.conta_bancaria_id) : null, p_comprovante: path, p_observacoes: receber.semComprovante ? `[Sem comprovante] ${receber.observacoes.trim()}` : receber.observacoes || null,
@@ -335,16 +338,16 @@ export default function Recebiveis() {
         <Modal wide title={`Lançar recebimento · ${receber.cliente}`} onClose={() => !receber.salvando && setReceber(null)}
           footer={<>
             <button className="btn ghost" onClick={() => setReceber(null)} disabled={receber.salvando}>Cancelar</button>
-            <button className="btn" onClick={lancarRecebimento} disabled={receber.salvando || !receber.sel.length || (!receber.semComprovante && !receber.arquivos.length)}>{receber.salvando ? 'Lançando…' : `Lançar ${brl(Number(receber.valor) || 0)}`}</button>
+            <button className="btn" onClick={lancarRecebimento} disabled={receber.salvando || !selEfetiva.length || (!receber.semComprovante && !receber.arquivos.length)}>{receber.salvando ? 'Lançando…' : `Lançar ${brl(Number(receber.valor) || 0)}`}</button>
           </>}>
           {erro && <div className="login-err" style={{ marginBottom: 14 }}>{erro}</div>}
           <div className="field"><label>Parcelas que este pagamento quita</label>
-            <table><tbody>{abertasDoCliente.map((x) => <tr key={x.id}>
-              <td><input type="checkbox" checked={receber.sel.includes(x.id)} onChange={() => alternar(x.id)} aria-label={`Parcela ${x.descricao || x.id}`} /></td>
+            <table><tbody>{abertasDoCliente.map((x) => <tr key={x.id} style={{ cursor: abertasDoCliente.length > 1 ? 'pointer' : undefined }} onClick={(e) => { if (abertasDoCliente.length > 1 && e.target.type !== 'checkbox') alternar(x.id) }}>
+              <td><input type="checkbox" checked={selEfetiva.includes(x.id)} disabled={abertasDoCliente.length === 1} onChange={() => alternar(x.id)} aria-label={`Parcela ${x.descricao || x.id}`} /></td>
               <td>{x.descricao || '—'}</td><td className="muted">{x.data_prevista ? fmtDate(x.data_prevista) : 'sem data'}</td><td className="muted">{x.forma_recebimento || '—'}</td>
               <td className="num">{brl(aberto(x))}{x.status === 'Parcial' && <div className="sub" style={{ margin: 0 }}>de {brl(x.valor_parcela)}</div>}</td>
             </tr>)}</tbody></table>
-            <div className="sub">Selecionado em aberto: <b>{brl(somaSel)}</b></div>
+            <div className="sub">Selecionado em aberto: <b>{brl(somaSel)}</b>{!selEfetiva.length && <b style={{ color: 'var(--danger)' }}> · marque a parcela que está sendo paga</b>}{selEfetiva.length > 0 && Number(receber.valor) > 0 && Number(receber.valor) < somaSel - 0.005 && <span> · pagamento parcial: fica {brl(somaSel - Number(receber.valor))} em aberto</span>}</div>
           </div>
           <div className="row-2">
             <div className="field"><label>Forma</label>
@@ -357,7 +360,7 @@ export default function Recebiveis() {
             <div className="field"><label>Valor recebido</label>
               <input className="input" type="number" step="0.01" min="0" value={receber.valor} onChange={(e) => setR('valor', e.target.value)} />
               {Number(receber.valor) > 0 && Number(receber.valor) < somaSel - 0.005 && <small className="sub">Menor que o selecionado: a diferença fica em aberto como recebimento parcial.</small>}
-              {Number(receber.valor) > somaSel + 0.005 && <small style={{ color: 'var(--danger)' }}>Maior que o saldo das parcelas marcadas.</small>}
+              {selEfetiva.length > 0 && Number(receber.valor) > somaSel + 0.005 && <small style={{ color: 'var(--danger)' }}>Maior que o saldo das parcelas marcadas.</small>}
             </div>
             <div className="field"><label>Conta em que entrou</label>
               <select className="input" value={receber.conta_bancaria_id || ''} onChange={(e) => setR('conta_bancaria_id', e.target.value)}>
