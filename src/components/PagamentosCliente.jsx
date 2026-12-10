@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import ParcelasContrato from './ParcelasContrato.jsx'
 import { supabase, authOn } from '../lib/supabase.js'
 import { brl, fmtDate } from '../lib/format.js'
 import { hojeSP } from '../lib/prazos.js'
@@ -29,6 +30,7 @@ export default function PagamentosCliente({ registro, cliente, contratoNumero, e
   const [contas, setContas] = useState([])
   const [baixa, setBaixa] = useState(null) // { parcela, data, valor, forma, conta, origem, salvando }
   const [msg, setMsg] = useState('')
+  const [lancar, setLancar] = useState(false)
 
   async function carregar() {
     if (!authOn || !fin) return
@@ -85,7 +87,10 @@ export default function PagamentosCliente({ registro, cliente, contratoNumero, e
       <b>3 · Parcelas em Recebimentos</b>
       <div className="sub" style={{ margin: '2px 0 8px' }}>Anexar na ficha não dá baixa sozinho: use <b>Dar baixa</b> na parcela paga, com o comprovante anexado acima. Isso lança o recebimento e atualiza o saldo do banco.</div>
       {msg && <div className={/lançada/.test(msg) ? 'sub' : 'login-err'} role="status" style={{ color: /lançada/.test(msg) ? 'var(--ok)' : undefined }}>{msg}</div>}
-      {parcelas === null ? <p className="faint">Carregando…</p> : parcelas.length === 0 ? <p className="faint">Nenhuma parcela deste cliente em Recebimentos. <Link to="/recebiveis">Abrir Recebimentos</Link></p> :
+      {parcelas === null ? <p className="faint">Carregando…</p> : parcelas.length === 0 ? <div style={{ ...bloco, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span className="sub" style={{ margin: 0, flex: 1, minWidth: 220 }}>Este cliente ainda não tem parcelas em Entradas, por isso não dá para dar baixa. Lance o que ele paga (entrada e saldo) e depois use <b>Dar baixa</b> aqui mesmo, com o comprovante anexado acima.</span>
+        {registro.contrato_id && <button className="btn sm" type="button" onClick={() => setLancar(true)}>Lançar parcelas</button>}
+      </div> :
         <div className="table-wrap"><table><thead><tr><th>Parcela</th><th>Previsto</th><th className="num">Valor</th><th>Situação</th><th></th></tr></thead><tbody>
           {parcelas.map((p) => <tr key={p.id}>
             <td>{p.descricao || 'Parcela'}<div className="sub" style={{ margin: 0 }}>{p.cliente_nome}</div></td>
@@ -95,6 +100,7 @@ export default function PagamentosCliente({ registro, cliente, contratoNumero, e
             <td className="right">{emAberto(p) > 0 && <button className="btn sm" type="button" onClick={() => abrirBaixa(p)}>Dar baixa</button>}</td>
           </tr>)}
         </tbody></table></div>}
+      {lancar && <ParcelasContrato contratoId={registro.contrato_id} onClose={() => setLancar(false)} onFeito={(n) => { setLancar(false); setMsg(`${n} parcela(s) lançada(s). Agora clique em Dar baixa na parcela paga.`); carregar() }} />}
       {baixa && <div style={{ ...bloco, marginTop: 10 }}>
         <b>Dar baixa · {baixa.parcela.descricao || 'parcela'} ({brl(emAberto(baixa.parcela))} em aberto)</b>
         <div className="grid cols-2" style={{ gap: 10, marginTop: 8 }}>
